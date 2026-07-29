@@ -27,6 +27,7 @@ func TestEnvOrDefault(t *testing.T) {
 	})
 }
 
+// ai helped section
 func TestSplitOrigins(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -86,7 +86,6 @@ func envOrDefault(name string, fallback string) string {
 	return value
 }
 
-// splitOrigins turns "http://a.com, http://b.com" into a list of origins.
 func splitOrigins(value string) []string {
 	parts := strings.Split(value, ",")
 	origins := make([]string, 0, len(parts))

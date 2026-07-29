@@ -1,0 +1,10 @@
+# Keep the build context small and stop local files from ending up in the image.
+.env
+.env.*
+!.env.example
+coverage.out
+coverage.html
+bin/
+*.exe
+Dockerfile
+.dockerignore

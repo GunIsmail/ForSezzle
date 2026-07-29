@@ -1,0 +1,11 @@
+# node_modules is the important one: npm ci installs it inside the image, and
+# copying a host build of it would be both slow and wrong for a different
+# platform.
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore

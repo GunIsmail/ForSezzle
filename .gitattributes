@@ -1,0 +1,2 @@
+# Keep line endings consistent in the repository regardless of the OS used.
+* text=auto eol=lf

@@ -1,0 +1,20 @@
+# Go
+/backend/bin/
+*.exe
+coverage.out
+coverage.html
+
+# Node
+node_modules/
+dist/
+coverage/
+*.local
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code workspace settings
+.claude/

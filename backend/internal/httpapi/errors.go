@@ -61,7 +61,7 @@ func (s *Server) translateError(err error) (int, apiError) {
 		return http.StatusBadRequest, apiError{
 			Code:    codeUnknownOperation,
 			Message: err.Error(),
-			Details: map[string]any{"supported": s.registry.Names()},
+			Details: map[string]any{"supported": s.calculator.Names()},
 		}
 	}
 	if errors.Is(err, calculator.ErrInvalidOperand) {

@@ -1,3 +1,4 @@
+import { config } from '../config';
 import type { ApiErrorBody, CalculateResult, Operation } from './types';
 
 /**
@@ -20,23 +21,13 @@ export class ApiError extends Error {
 /** Used when the request never reached the backend. */
 export const NETWORK_ERROR_CODE = 'network_error';
 
-/**
- * Where the API lives. The default is a relative path, which the Vite dev
- * server and the nginx container both forward to the Go service, so the
- * browser talks to a single origin.
- */
-const baseUrl = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
-
-/** How long to wait before giving up on a request. */
-const requestTimeoutMs = 10_000;
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(`${baseUrl}${path}`, {
+    response = await fetch(`${config.apiBaseUrl}${path}`, {
       ...init,
-      signal: AbortSignal.timeout(requestTimeoutMs),
+      signal: AbortSignal.timeout(config.requestTimeoutMs),
     });
   } catch {
     // fetch only rejects when the request could not be made at all: the server

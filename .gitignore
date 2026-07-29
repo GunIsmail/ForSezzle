@@ -10,6 +10,11 @@ dist/
 coverage/
 *.local
 
+# Real configuration. Only the .env.example files are committed.
+.env
+.env.*
+!.env.example
+
 # Editors / OS
 .vscode/
 .idea/

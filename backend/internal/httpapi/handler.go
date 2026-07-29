@@ -24,17 +24,43 @@ const (
 	pathHealth     = "/healthz"
 )
 
-// maxRequestBytes limits the request body. A calculate request is a few dozen
-// bytes, so anything bigger is either a mistake or an attack.
-const maxRequestBytes = 4096
+// fallbackMaxRequestBytes is only used when Options leaves the limit unset.
+// The real value comes from the config package; this exists so a zero value
+// cannot turn into "reject every request".
+const fallbackMaxRequestBytes = 4096
+
+// Calculator is what the HTTP layer needs from the calculator package.
+//
+// The interface is declared here, next to the code that uses it, instead of in
+// the calculator package. That is the Go convention and it inverts the
+// dependency: this package depends on a description of what it needs, not on a
+// concrete type, so a test can pass a stand in.
+type Calculator interface {
+	Evaluate(name calculator.Op, operands ...float64) (float64, error)
+	List() []calculator.Operation
+	Names() []string
+}
+
+// Options is everything NewRouter needs.
+//
+// A struct is used instead of a list of parameters so a new setting does not
+// change the signature and so each value is named at the call site.
+type Options struct {
+	// Calculator performs the arithmetic.
+	Calculator Calculator
+	// Version is reported by the health endpoint.
+	Version string
+	// AllowedOrigins lists the browser origins allowed to call the API.
+	AllowedOrigins []string
+	// MaxRequestBytes is the largest request body that will be read.
+	MaxRequestBytes int64
+}
 
 // Server holds what the handlers need.
-//
-// The registry is passed in instead of being read from a global variable, so a
-// test can start the API with only the operations it wants to check.
 type Server struct {
-	registry *calculator.Registry
-	version  string
+	calculator      Calculator
+	version         string
+	maxRequestBytes int64
 }
 
 // calculateRequest is the body of POST /api/v1/calculate.
@@ -74,8 +100,17 @@ type healthResponse struct {
 }
 
 // NewRouter builds the HTTP handler with all middleware applied.
-func NewRouter(registry *calculator.Registry, version string, allowedOrigins []string) http.Handler {
-	server := &Server{registry: registry, version: version}
+func NewRouter(options Options) http.Handler {
+	maxRequestBytes := options.MaxRequestBytes
+	if maxRequestBytes <= 0 {
+		maxRequestBytes = fallbackMaxRequestBytes
+	}
+
+	server := &Server{
+		calculator:      options.Calculator,
+		version:         options.Version,
+		maxRequestBytes: maxRequestBytes,
+	}
 
 	mux := http.NewServeMux()
 	// Since Go 1.22 the method can be part of the pattern, so a GET request to
@@ -87,14 +122,14 @@ func NewRouter(registry *calculator.Registry, version string, allowedOrigins []s
 
 	// The outermost wrapper runs first: recoverPanic has to be outside so it
 	// also catches a panic raised inside the logging middleware.
-	return recoverPanic(logRequests(allowCORS(mux, allowedOrigins)))
+	return recoverPanic(logRequests(allowCORS(mux, options.AllowedOrigins)))
 }
 
 // handleCalculate runs one operation and returns its result.
 func (s *Server) handleCalculate(w http.ResponseWriter, r *http.Request) {
 	var request calculateRequest
 
-	status, apiErr, ok := decodeJSON(w, r, &request)
+	status, apiErr, ok := decodeJSON(w, r, &request, s.maxRequestBytes)
 	if !ok {
 		writeError(w, status, apiErr)
 		return
@@ -104,7 +139,7 @@ func (s *Server) handleCalculate(w http.ResponseWriter, r *http.Request) {
 	// up is done here where the raw client input arrives.
 	name := calculator.Op(strings.ToLower(strings.TrimSpace(request.Operation)))
 
-	result, err := s.registry.Evaluate(name, request.Operands...)
+	result, err := s.calculator.Evaluate(name, request.Operands...)
 	if err != nil {
 		status, apiErr := s.translateError(err)
 		if status >= http.StatusInternalServerError {
@@ -124,7 +159,7 @@ func (s *Server) handleCalculate(w http.ResponseWriter, r *http.Request) {
 // handleOperations lists the supported operations. The frontend builds its
 // keypad from this, so it can never offer a button the backend does not know.
 func (s *Server) handleOperations(w http.ResponseWriter, r *http.Request) {
-	operations := s.registry.List()
+	operations := s.calculator.List()
 	list := make([]operationResponse, 0, len(operations))
 
 	for i := 0; i < len(operations); i++ {
@@ -175,7 +210,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 //
 // It returns the status and the error to send when the body is not usable, so
 // each handler does not have to interpret decoder errors itself.
-func decodeJSON(w http.ResponseWriter, r *http.Request, target any) (int, apiError, bool) {
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) (int, apiError, bool) {
 	contentType := r.Header.Get("Content-Type")
 	if contentType != "" {
 		// The header may carry a charset, e.g. "application/json; charset=utf-8".
@@ -188,7 +223,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) (int, apiErr
 		}
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 
 	decoder := json.NewDecoder(r.Body)
 	// Reject fields that are not part of the request, so a typo like "operand"
@@ -197,7 +232,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) (int, apiErr
 
 	err := decoder.Decode(target)
 	if err != nil {
-		return decodeErrorMessage(err)
+		return decodeErrorMessage(err, maxBytes)
 	}
 
 	// A body must hold exactly one JSON object, not two glued together.
@@ -213,7 +248,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) (int, apiErr
 }
 
 // decodeErrorMessage turns a decoder error into something the client can act on.
-func decodeErrorMessage(err error) (int, apiError, bool) {
+func decodeErrorMessage(err error, maxBytes int64) (int, apiError, bool) {
 	var syntaxErr *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
 	var tooLargeErr *http.MaxBytesError
@@ -221,7 +256,7 @@ func decodeErrorMessage(err error) (int, apiError, bool) {
 	if errors.As(err, &tooLargeErr) {
 		return http.StatusRequestEntityTooLarge, apiError{
 			Code:    codeInvalidRequest,
-			Message: fmt.Sprintf("request body must not be larger than %d bytes", maxRequestBytes),
+			Message: fmt.Sprintf("request body must not be larger than %d bytes", maxBytes),
 		}, false
 	}
 	if errors.As(err, &syntaxErr) {

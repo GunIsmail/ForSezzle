@@ -22,6 +22,10 @@ func TestMain(m *testing.M) {
 
 const testOrigin = "http://localhost:5173"
 
+// testMaxRequestBytes is the body limit the tests run with. It is passed in
+// explicitly so the test does not depend on whatever the default happens to be.
+const testMaxRequestBytes = 4096
+
 // newTestHandler builds the API with the real operations.
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()
@@ -30,7 +34,18 @@ func newTestHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatalf("could not build the registry: %v", err)
 	}
-	return NewRouter(registry, "test", []string{testOrigin})
+	return newHandlerFor(registry)
+}
+
+// newHandlerFor builds the API around any Calculator, which is the point of the
+// interface: the tests below pass a reduced registry or a stand in.
+func newHandlerFor(engine Calculator) http.Handler {
+	return NewRouter(Options{
+		Calculator:      engine,
+		Version:         "test",
+		AllowedOrigins:  []string{testOrigin},
+		MaxRequestBytes: testMaxRequestBytes,
+	})
 }
 
 // doRequest sends a JSON request to the handler and returns the response.
@@ -367,7 +382,7 @@ func TestOperationsFollowsTheInjectedRegistry(t *testing.T) {
 		t.Fatalf("Register returned an error: %v", err)
 	}
 
-	handler := NewRouter(registry, "test", []string{testOrigin})
+	handler := newHandlerFor(registry)
 
 	recorder := doRequest(t, handler, http.MethodGet, pathOperations, "")
 	var response operationsResponse

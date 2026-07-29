@@ -20,7 +20,7 @@ func newTestServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatalf("could not build the registry: %v", err)
 	}
-	return &Server{registry: registry, version: "test"}
+	return &Server{calculator: registry, version: "test", maxRequestBytes: testMaxRequestBytes}
 }
 
 func TestTranslateErrorCoversEveryCalculatorError(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCalculateHidesAnUnexpectedOperationError(t *testing.T) {
 		t.Fatalf("Register returned an error: %v", err)
 	}
 
-	handler := NewRouter(registry, "test", []string{testOrigin})
+	handler := newHandlerFor(registry)
 
 	recorder := doRequest(t, handler, http.MethodPost, pathCalculate, `{"operation":"broken","operands":[1]}`)
 

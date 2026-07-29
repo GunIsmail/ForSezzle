@@ -1,4 +1,5 @@
 import type { Operation } from '../api/types';
+import { config } from '../config';
 import { formatNumber, parseEntry } from './format';
 
 /**
@@ -59,9 +60,6 @@ export const initialState: CalculatorState = {
   errorMessage: null,
 };
 
-/** How many digits may be typed, so the display cannot overflow. */
-const maxEntryDigits = 16;
-
 export function calculatorReducer(state: CalculatorState, action: CalculatorAction): CalculatorState {
   // The keypad is disabled while a request is in flight, but a keyboard press
   // could still arrive, and it must not change the state under the request.
@@ -107,7 +105,7 @@ function typeDigit(state: CalculatorState, digit: string): CalculatorState {
   }
 
   const digitCount = current.entry.replace('-', '').replace('.', '').length;
-  if (digitCount >= maxEntryDigits) {
+  if (digitCount >= config.maxEntryDigits) {
     return current;
   }
 

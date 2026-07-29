@@ -8,22 +8,22 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
-	"time"
 
 	"github.com/GunIsmail/ForSezzle/backend/internal/calculator"
+	"github.com/GunIsmail/ForSezzle/backend/internal/config"
 	"github.com/GunIsmail/ForSezzle/backend/internal/httpapi"
 )
 
-const (
-	defaultPort           = "8080"
-	defaultAllowedOrigins = "*"
-	defaultVersion        = "dev"
-	shutdownTimeout       = 10 * time.Second
-)
-
 func main() {
+	settings, warnings := config.Load()
+
+	// A bad setting does not stop the service, it falls back to a default. The
+	// operator still has to be able to see that it happened.
+	for i := 0; i < len(warnings); i++ {
+		log.Printf("configuration warning: %s", warnings[i])
+	}
+
 	registry, err := calculator.Default()
 	if err != nil {
 		// The registry is built from constant data, so a failure here means the
@@ -31,19 +31,22 @@ func main() {
 		log.Fatalf("could not build the calculator registry: %v", err)
 	}
 
-	port := envOrDefault("PORT", defaultPort)
-	version := envOrDefault("APP_VERSION", defaultVersion)
-	origins := splitOrigins(envOrDefault("ALLOWED_ORIGINS", defaultAllowedOrigins))
+	router := httpapi.NewRouter(httpapi.Options{
+		Calculator:      registry,
+		Version:         settings.Version,
+		AllowedOrigins:  settings.AllowedOrigins,
+		MaxRequestBytes: settings.MaxRequestBytes,
+	})
 
 	server := &http.Server{
-		Addr:    ":" + port,
-		Handler: httpapi.NewRouter(registry, version, origins),
+		Addr:    settings.Addr(),
+		Handler: router,
 		// Without timeouts a slow or stuck client can hold a connection open
-		// forever, so they are set explicitly.
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// forever. Every value comes from the config package.
+		ReadHeaderTimeout: settings.ReadHeaderTimeout,
+		ReadTimeout:       settings.ReadTimeout,
+		WriteTimeout:      settings.WriteTimeout,
+		IdleTimeout:       settings.IdleTimeout,
 	}
 
 	// stopSignal is cancelled on Ctrl+C, or on the SIGTERM that Docker sends
@@ -52,7 +55,7 @@ func main() {
 	defer cancel()
 
 	go func() {
-		log.Printf("calculator API listening on %s", server.Addr)
+		log.Printf("calculator API version %s listening on %s", settings.Version, server.Addr)
 
 		err := server.ListenAndServe()
 		// ErrServerClosed is the normal result of Shutdown, not a failure.
@@ -68,33 +71,11 @@ func main() {
 
 	// Shutdown waits for the requests that are already running to finish,
 	// instead of cutting them off in the middle.
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), settings.ShutdownTimeout)
 	defer cancelShutdown()
 
 	err = server.Shutdown(shutdownCtx)
 	if err != nil {
 		log.Printf("could not shut down cleanly: %v", err)
 	}
-}
-
-// envOrDefault reads an environment variable and falls back when it is not set.
-func envOrDefault(name string, fallback string) string {
-	value := os.Getenv(name)
-	if value == "" {
-		return fallback
-	}
-	return value
-}
-
-func splitOrigins(value string) []string {
-	parts := strings.Split(value, ",")
-	origins := make([]string, 0, len(parts))
-
-	for i := 0; i < len(parts); i++ {
-		origin := strings.TrimSpace(parts[i])
-		if origin != "" {
-			origins = append(origins, origin)
-		}
-	}
-	return origins
 }

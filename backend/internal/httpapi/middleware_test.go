@@ -51,7 +51,12 @@ func TestCORSStarAllowsAnyOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not build the registry: %v", err)
 	}
-	handler := NewRouter(registry, "test", []string{"*"})
+	handler := NewRouter(Options{
+		Calculator:      registry,
+		Version:         "test",
+		AllowedOrigins:  []string{"*"},
+		MaxRequestBytes: testMaxRequestBytes,
+	})
 
 	request := httptest.NewRequest(http.MethodGet, pathHealth, nil)
 	request.Header.Set("Origin", "http://anywhere.example")
@@ -101,7 +106,7 @@ func TestAPanicIsTurnedIntoAnErrorResponse(t *testing.T) {
 		t.Fatalf("Register returned an error: %v", err)
 	}
 
-	handler := NewRouter(registry, "test", []string{testOrigin})
+	handler := newHandlerFor(registry)
 
 	recorder := doRequest(t, handler, http.MethodPost, pathCalculate, `{"operation":"boom","operands":[1]}`)
 

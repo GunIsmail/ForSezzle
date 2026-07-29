@@ -1,3 +1,5 @@
+import { config } from '../config';
+
 /**
  * Formats a number for the display.
  *
@@ -10,9 +12,9 @@ export function formatNumber(value: number): string {
     return '0';
   }
 
-  // toPrecision(12) drops the floating point noise, and parseFloat then removes
-  // the trailing zeros it leaves behind.
-  return String(Number.parseFloat(value.toPrecision(12)));
+  // toPrecision drops the floating point noise, and parseFloat then removes the
+  // trailing zeros it leaves behind. The digit count is a configured value.
+  return String(Number.parseFloat(value.toPrecision(config.displayPrecision)));
 }
 
 /**
